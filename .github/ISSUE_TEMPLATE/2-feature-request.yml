@@ -1,0 +1,60 @@
+name: Feature request
+description: Suggest a capability or improvement
+labels: ["feature-request"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Tell us about the problem you're trying to solve. You don't need to have a solution in mind — a well-described problem is often more useful, because there may be a better fit than the one either of us would think of first.
+
+        **This issue will be public**, so please keep proprietary details out of it.
+
+  - type: checkboxes
+    id: preflight
+    attributes:
+      label: Before you file
+      options:
+        - label: I searched existing requests — if I found a similar one, I added a 👍 and a comment there instead of opening this
+          required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What are you trying to accomplish, and what gets in the way today?
+    validations:
+      required: true
+
+  - type: textarea
+    id: workaround
+    attributes:
+      label: What you do instead right now
+      description: Your current workaround, if you have one.
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you'd like
+      description: Optional — your suggested solution, if you have one in mind.
+
+  - type: dropdown
+    id: audience
+    attributes:
+      label: Who this affects
+      options:
+        - Just me
+        - My team
+        - Probably everyone using CrewDeck this way
+    validations:
+      required: true
+
+  - type: dropdown
+    id: importance
+    attributes:
+      label: How much it matters
+      options:
+        - Nice to have
+        - Would meaningfully change how we work
+        - We can't adopt CrewDeck for this workflow without it
+    validations:
+      required: true

@@ -1,0 +1,41 @@
+name: Question
+description: Ask how something works or how to do something
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Questions are welcome. If the answer turns out to be "the documentation should have said so", we'll treat it as a documentation gap and fix it.
+
+        Two faster options first: the **[documentation](https://docs.crewdeck.ai)**, and the in-app support chat under the chat icon in the sidebar.
+
+        **This issue will be public**, so please keep credentials and proprietary code out of it.
+
+  - type: checkboxes
+    id: preflight
+    attributes:
+      label: Before you file
+      options:
+        - label: I checked the documentation and searched existing issues
+          required: true
+
+  - type: textarea
+    id: question
+    attributes:
+      label: Your question
+      description: What are you trying to do, and where are you stuck?
+    validations:
+      required: true
+
+  - type: textarea
+    id: tried
+    attributes:
+      label: What you've tried so far
+      description: Optional, but it helps us skip suggestions you've already ruled out.
+
+  - type: input
+    id: version
+    attributes:
+      label: CrewDeck version
+      description: Settings → About
+      placeholder: "0.58.0"

@@ -1,0 +1,130 @@
+name: Bug report
+description: Something in CrewDeck isn't working the way it should
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report this.
+
+        **This issue will be public.** Before you paste terminal output, logs, or screenshots, please remove GitHub tokens, API keys, proprietary code, and customer data. If a token does slip through, revoke it immediately — deleting the comment isn't enough.
+
+  - type: checkboxes
+    id: preflight
+    attributes:
+      label: Before you file
+      options:
+        - label: I searched existing issues and didn't find this one already reported
+          required: true
+        - label: I'm on the current version of CrewDeck (Settings → About)
+          required: true
+        - label: I've removed credentials, proprietary code, and personal data from anything I'm attaching
+          required: true
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: A clear description of the problem.
+      placeholder: When I run a task with two agents in swarm mode, the terminal panel goes blank partway through.
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected instead
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Number the steps you took, starting from a fresh app state where you can. This is the single most useful thing in a bug report.
+      value: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: frequency
+    attributes:
+      label: How often does it happen?
+      options:
+        - Every time
+        - Intermittently
+        - Happened once
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: CrewDeck version
+      description: Settings → About
+      placeholder: "0.58.0"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - macOS
+        - Windows
+        - Linux
+    validations:
+      required: true
+
+  - type: input
+    id: os-version
+    attributes:
+      label: Operating system version
+      placeholder: macOS 15.2 / Windows 11 23H2 / Ubuntu 24.04
+    validations:
+      required: true
+
+  - type: dropdown
+    id: ai-tool
+    attributes:
+      label: AI tool in use
+      options:
+        - Claude Code
+        - Cursor
+        - Gemini CLI
+        - GitHub Copilot
+        - Not relevant to this bug
+    validations:
+      required: true
+
+  - type: input
+    id: model
+    attributes:
+      label: Model
+      description: Which model the task was running, if relevant.
+      placeholder: e.g. Sonnet
+
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Screenshots, terminal output, or logs
+      description: |
+        For terminal problems, use **Save Terminal Output to File** in the terminal panel — it strips colour codes and is far easier to read than a screenshot. For anything visual, a screenshot is usually fastest.
+
+        Please don't attach your CrewDeck database or a whole application data folder to a public issue; it can contain repository contents and task history. We'll arrange a private channel if we need it.
+
+  - type: dropdown
+    id: impact
+    attributes:
+      label: Impact
+      description: Blocking issues jump the queue.
+      options:
+        - Blocking my work
+        - Painful, but I have a workaround
+        - Minor annoyance
+    validations:
+      required: true

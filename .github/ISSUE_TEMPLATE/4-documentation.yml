@@ -1,0 +1,43 @@
+name: Documentation problem
+description: Something in the docs is wrong, missing, out of date, or confusing
+labels: ["docs"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        If you had to work something out the hard way, that's worth reporting — the documentation is meant to save you that.
+
+  - type: input
+    id: location
+    attributes:
+      label: Where
+      description: The page URL, or the section of the app the documentation describes.
+      placeholder: https://docs.crewdeck.ai/...
+    validations:
+      required: true
+
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What kind of problem
+      options:
+        - It's wrong — the docs say something that isn't true
+        - It's missing — nothing covers this
+        - It's out of date — the app has changed
+        - It's confusing — accurate, but I couldn't follow it
+    validations:
+      required: true
+
+  - type: textarea
+    id: details
+    attributes:
+      label: What's the problem
+      description: What did you expect to find, and what did you find instead?
+    validations:
+      required: true
+
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: What would have helped
+      description: Optional — a correction, a missing step, or an example that would have unblocked you.

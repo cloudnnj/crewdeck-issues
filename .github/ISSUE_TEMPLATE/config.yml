@@ -1,0 +1,14 @@
+# Issue chooser configuration for the public CrewDeck customer repository.
+# Free-form issues are disabled so that every report arrives with the fields
+# we need to act on it. The links below are offered alongside the forms.
+blank_issues_enabled: false
+contact_links:
+  - name: Documentation
+    url: https://docs.crewdeck.ai
+    about: Setup, workflows, and feature reference — most questions are answered here.
+  - name: Report a security vulnerability
+    url: mailto:security@crewdeck.ai
+    about: Please email us privately instead of opening a public issue.
+  - name: CrewDeck website
+    url: https://crewdeck.ai
+    about: Product overview and downloads.
