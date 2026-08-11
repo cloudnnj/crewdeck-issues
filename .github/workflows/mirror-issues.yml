@@ -4,7 +4,7 @@ name: Mirror issues to private tracker
 # tracker, one way only. Nothing internal is ever written back here beyond a
 # single "we've logged it" comment.
 #
-# Setup: see .github/MIRROR_SETUP.md
+# Setup and operational notes are kept in the private tracker.
 
 on:
   issues:
