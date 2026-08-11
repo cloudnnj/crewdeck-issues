@@ -77,10 +77,14 @@ gh variable set MIRROR_REPO --repo cloudnnj/crewdeck-issues --body 'cloudnnj/cre
 gh variable set MIRROR_TRACKER_LABEL --repo cloudnnj/crewdeck-issues --body 'customer-report'
 ```
 
-### 5. Verify
+### 5. Merge to `main`, then verify
 
-Run it by hand against an existing public issue — this is also how you backfill
-issues filed before the workflow existed:
+`issues` events always run the workflow **and** the checked-out script from the
+default branch, and `workflow_dispatch` doesn't appear at all until the workflow
+file exists there. Nothing works from a feature branch — merge first.
+
+Then run it by hand against an existing public issue. This is also how you
+backfill issues filed before the workflow existed:
 
 ```bash
 gh workflow run mirror-issues.yml \
@@ -119,6 +123,7 @@ both repos; no App credentials required.
 | Title or body edited | Title and body updated |
 | Label added or removed | Labels re-synced |
 | Closed / reopened | State and close reason re-synced |
+| Comment or edit on a closed public issue | State left alone — see below |
 | Comment posted | Comment appended with author and timestamp |
 | Comment by a bot | Ignored |
 | Pull request thread | Ignored |
@@ -133,11 +138,33 @@ Body is prefixed with provenance — source URL, reporter, timestamp — then th
 verbatim public body. The reporter's login is rendered as code, not as an
 `@mention`, so mirroring never pings anyone.
 
-Labels are intersected with the labels that already exist on the target repo;
-`gh` hard-fails on an unknown label, so anything missing is skipped and logged
-in the run annotations rather than failing the run. `bug`, `enhancement`,
-`question` and `documentation` — the four the issue templates apply — already
-exist on `cloudnnj/crewdeck`.
+**The body is regenerated on every sync.** Internal notes typed into the
+mirrored body will be overwritten the next time the customer comments. Put them
+in a comment instead. The header on every mirrored issue says so.
+
+### What the private side keeps
+
+A reconcile `PATCH`es the label array, and that call **replaces** rather than
+merges. Computing the array from the public issue alone would mean triage is
+destroyed the moment a reporter says "thanks" — `crewdeck:priority-high`,
+`crewdeck:task-CRE-XXXX` and friends would all disappear.
+
+So the label set is: **every label on the mirror that the public repo could not
+have produced**, plus the public issue's labels that exist on the target, plus
+the tracker label. The public repo owns its own label vocabulary and nothing
+else. Removing `bug` publicly does remove it from the mirror; `crewdeck:*`
+labels are never touched. Preserved labels are listed in the run annotations.
+
+Labels that don't exist on the target repo are skipped and logged rather than
+failing the run — applying an unknown label is a hard API error. `bug`,
+`enhancement`, `question` and `documentation`, the four the issue templates
+apply, already exist on `cloudnnj/crewdeck`.
+
+**State** is only pushed on `opened`, `closed`, `reopened` and manual runs. If
+the team closes the internal copy while the public issue is still open, a later
+customer comment won't reopen it. `state_reason` is whitelisted to the values
+the API is known to accept; an unrecognised one is dropped with a notice rather
+than 422-ing and taking the whole reconcile down.
 
 ### How the link is tracked
 

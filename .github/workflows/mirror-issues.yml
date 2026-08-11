@@ -81,4 +81,8 @@ jobs:
           PUBLIC_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MIRROR_TOKEN: ${{ steps.app-token.outputs.token }}
           TRACKER_LABEL: ${{ vars.MIRROR_TRACKER_LABEL || 'customer-report' }}
+          # Only push open/closed state when the public issue's state is what
+          # changed. Otherwise a customer commenting on a public issue would
+          # reopen the internal copy the team had already closed.
+          SYNC_STATE: ${{ github.event_name == 'workflow_dispatch' || contains(fromJSON('["opened","closed","reopened"]'), github.event.action) }}
         run: bash .github/scripts/mirror-issue.sh

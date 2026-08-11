@@ -83,6 +83,40 @@ case "$DEFUSED" in
   *) check "forged source marker defused" "defused" "defused" ;;
 esac
 
+# The PATCH replaces the label array wholesale, so internal triage labels must
+# be carried over. Public repo owns its own vocabulary and nothing else.
+echo '["bug","enhancement","question","documentation"]'                  > "$WORK/vocab.json"
+echo '["bug","crewdeck:done","crewdeck:priority-high","customer-report"]' > "$WORK/mirror_now.json"
+echo '["bug","enhancement","question","documentation","customer-report","crewdeck:done","crewdeck:priority-high"]' > "$WORK/target.json"
+echo '["bug"]'                                                            > "$WORK/src.json"
+check "internal triage labels survive a resync" \
+  "bug crewdeck:done crewdeck:priority-high customer-report" \
+  "$(jq -n -r \
+      --slurpfile target "$WORK/target.json" \
+      --slurpfile source "$WORK/src.json" \
+      --slurpfile vocabulary "$WORK/vocab.json" \
+      --slurpfile mirror "$WORK/mirror_now.json" \
+      --arg tracker "customer-report" \
+      '(($mirror[0] | map(select(. as $l | $vocabulary[0] | index($l) == null)))
+        + ($source[0] | map(select(. as $l | $target[0] | index($l) != null)))
+        + [$tracker] | unique | join(" "))')"
+
+# A public label the reporter removed must actually come off the mirror,
+# otherwise "preserve internal labels" quietly becomes "never remove anything".
+echo '["bug","crewdeck:done"]' > "$WORK/mirror_now.json"
+echo '[]'                      > "$WORK/src.json"
+check "removed public label is dropped" \
+  "crewdeck:done customer-report" \
+  "$(jq -n -r \
+      --slurpfile target "$WORK/target.json" \
+      --slurpfile source "$WORK/src.json" \
+      --slurpfile vocabulary "$WORK/vocab.json" \
+      --slurpfile mirror "$WORK/mirror_now.json" \
+      --arg tracker "customer-report" \
+      '(($mirror[0] | map(select(. as $l | $vocabulary[0] | index($l) == null)))
+        + ($source[0] | map(select(. as $l | $target[0] | index($l) != null)))
+        + [$tracker] | unique | join(" "))')"
+
 # ---------------------------------------------------------------------------
 # The real script, with writes intercepted
 # ---------------------------------------------------------------------------
@@ -100,6 +134,24 @@ _show() {
 }
 pub() {
   if _is_write "$@"; then echo "  [would write to public] $2 $3" >&2; _show "$@"; return 0; fi
+  # DRYRUN_SOURCE_FIXTURE serves a canned issue, so the harness can be run
+  # before any real customer issue exists.
+  if [ -n "${DRYRUN_SOURCE_FIXTURE:-}" ]; then
+    case "$*" in
+      *"/issues/${ISSUE_NUMBER}") cat "$DRYRUN_SOURCE_FIXTURE"; return 0 ;;
+    esac
+  fi
+  # DRYRUN_FORCE_MIRROR exercises the update path: fake the back-link comment
+  # so the script resolves to an existing mirror instead of taking create.
+  if [ -n "${DRYRUN_FORCE_MIRROR:-}" ]; then
+    case "$*" in
+      *"/comments"*)
+        jq -n --arg n "$DRYRUN_FORCE_MIRROR" \
+          '[{user:{login:"github-actions[bot]",type:"Bot"},
+             body:"logged\n\n<!-- crewdeck-mirror-target: \($n) -->"}]'
+        return 0 ;;
+    esac
+  fi
   GH_TOKEN="$PUBLIC_TOKEN" gh "$@"
 }
 mir() {

@@ -61,6 +61,19 @@ TITLE="$(jq -r '.title' "$WORK/issue.json")"
 STATE="$(jq -r '.state' "$WORK/issue.json")"
 STATE_REASON="$(jq -r '.state_reason // empty' "$WORK/issue.json")"
 
+# Whitelist rather than pass through. state_reason is a server-side enum that
+# GitHub has extended before; an unrecognised value 422s the PATCH and takes
+# the whole reconcile down with it. Dropping an unknown reason costs a line of
+# metadata, keeping it risks losing the sync entirely.
+case "$STATE_REASON" in
+  completed | not_planned | reopened) ;;
+  "") ;;
+  *)
+    echo "::notice::unrecognised state_reason '${STATE_REASON}' — syncing state without it"
+    STATE_REASON=""
+    ;;
+esac
+
 # Author is rendered as code, not as @mention, so mirroring never pings anyone.
 #
 # The gsub defuses marker spoofing: anyone can write `<!-- crewdeck-mirror-source:
@@ -72,7 +85,8 @@ STATE_REASON="$(jq -r '.state_reason // empty' "$WORK/issue.json")"
 jq -r --arg marker "$MARKER" '
     "> **Mirrored from \(.html_url)**\n"
   + "> Reported by `\(.user.login)` · opened \(.created_at)\n"
-  + "> Reply in the public thread — this copy is synced automatically and anything written here stays internal.\n\n"
+  + "> Reply in the public thread — this copy is synced automatically and anything written here stays internal.\n"
+  + "> **This body is regenerated on every sync.** Put internal notes in a comment, not up here, or they will be overwritten. Labels you add are preserved.\n\n"
   + "---\n\n"
   + (if (.body // "") == "" then "_No description provided._"
      else (.body | gsub("crewdeck-mirror-"; "crewdeck-mirror‑")) end)
@@ -80,8 +94,8 @@ jq -r --arg marker "$MARKER" '
 ' "$WORK/issue.json" > "$WORK/body.md"
 
 # ---------------------------------------------------------------------------
-# 2. Labels. `gh issue create --label` hard-fails on a label the target repo
-#    doesn't have, so intersect with what actually exists over there.
+# 2. Gather the label vocabularies. The actual label set is computed later,
+#    once we know whether a mirror already exists — see section 4.
 # ---------------------------------------------------------------------------
 if ! mir api "repos/${MIRROR_REPO}/labels/${TRACKER_LABEL}" >/dev/null 2>&1; then
   mir api --method POST "repos/${MIRROR_REPO}/labels" \
@@ -91,23 +105,17 @@ if ! mir api "repos/${MIRROR_REPO}/labels/${TRACKER_LABEL}" >/dev/null 2>&1; the
   echo "::notice::created label '${TRACKER_LABEL}' on ${MIRROR_REPO}"
 fi
 
+# What the target repo will accept: applying a label it doesn't have is a hard
+# API error, so anything outside this set has to be dropped.
 mir api --paginate "repos/${MIRROR_REPO}/labels?per_page=100" \
   | flatten_pages | jq 'map(.name)' > "$WORK/target_labels.json"
+
+# Every label the public repo is capable of emitting. Anything on the mirror
+# outside this set was put there by the internal team — see section 4.
+pub api --paginate "repos/${SOURCE_REPO}/labels?per_page=100" \
+  | flatten_pages | jq 'map(.name)' > "$WORK/public_vocabulary.json"
+
 jq '[.labels[].name]' "$WORK/issue.json" > "$WORK/src_labels.json"
-
-LABELS="$(jq -n \
-  --slurpfile target "$WORK/target_labels.json" \
-  --slurpfile source "$WORK/src_labels.json" \
-  --arg tracker "$TRACKER_LABEL" \
-  '($source[0] | map(select(. as $l | $target[0] | index($l) != null))) + [$tracker] | unique')"
-
-DROPPED="$(jq -n -r \
-  --slurpfile target "$WORK/target_labels.json" \
-  --slurpfile source "$WORK/src_labels.json" \
-  '$source[0] | map(select(. as $l | $target[0] | index($l) == null)) | join(", ")')"
-if [ -n "$DROPPED" ]; then
-  echo "::notice::labels not present on ${MIRROR_REPO}, not applied: ${DROPPED}"
-fi
 
 # ---------------------------------------------------------------------------
 # 3. Find the existing mirror.
@@ -139,7 +147,51 @@ if [ -z "$MIRROR_NUMBER" ]; then
 fi
 
 # ---------------------------------------------------------------------------
-# 4. Create if new, then reconcile title / body / labels / state either way.
+# 4. Work out the label set.
+#
+#    PATCH /issues/{n} REPLACES the label array, it does not merge. Computing
+#    it from the public issue alone would mean that every customer comment
+#    wipes whatever triage the internal team has applied — the crewdeck:*
+#    priority and task labels would survive exactly until the reporter says
+#    "thanks". So: keep anything on the mirror that the public repo could not
+#    have produced, and let the public side own only its own vocabulary.
+# ---------------------------------------------------------------------------
+if [ -n "$MIRROR_NUMBER" ]; then
+  mir api "repos/${MIRROR_REPO}/issues/${MIRROR_NUMBER}" --jq '[.labels[].name]' \
+    > "$WORK/mirror_labels.json"
+else
+  echo '[]' > "$WORK/mirror_labels.json"
+fi
+
+LABELS="$(jq -n \
+  --slurpfile target "$WORK/target_labels.json" \
+  --slurpfile source "$WORK/src_labels.json" \
+  --slurpfile vocabulary "$WORK/public_vocabulary.json" \
+  --slurpfile mirror "$WORK/mirror_labels.json" \
+  --arg tracker "$TRACKER_LABEL" \
+  '($mirror[0] | map(select(. as $l | $vocabulary[0] | index($l) == null)))
+   + ($source[0] | map(select(. as $l | $target[0] | index($l) != null)))
+   + [$tracker] | unique')"
+
+KEPT="$(jq -n -r \
+  --slurpfile vocabulary "$WORK/public_vocabulary.json" \
+  --slurpfile mirror "$WORK/mirror_labels.json" \
+  --arg tracker "$TRACKER_LABEL" \
+  '$mirror[0] | map(select(. != $tracker and (. as $l | $vocabulary[0] | index($l) == null))) | join(", ")')"
+if [ -n "$KEPT" ]; then
+  echo "::notice::internal labels preserved on ${MIRROR_REPO}#${MIRROR_NUMBER}: ${KEPT}"
+fi
+
+DROPPED="$(jq -n -r \
+  --slurpfile target "$WORK/target_labels.json" \
+  --slurpfile source "$WORK/src_labels.json" \
+  '$source[0] | map(select(. as $l | $target[0] | index($l) == null)) | join(", ")')"
+if [ -n "$DROPPED" ]; then
+  echo "::notice::labels not present on ${MIRROR_REPO}, not applied: ${DROPPED}"
+fi
+
+# ---------------------------------------------------------------------------
+# 5. Create if new, then reconcile title / body / labels / state either way.
 # ---------------------------------------------------------------------------
 CREATED=false
 if [ -z "$MIRROR_NUMBER" ]; then
@@ -160,10 +212,20 @@ if [ -z "$MIRROR_NUMBER" ]; then
     --input "$WORK/backlink.json" >/dev/null
 fi
 
-jq -n --arg title "$TITLE" --rawfile body "$WORK/body.md" --argjson labels "$LABELS" \
-  --arg state "$STATE" --arg reason "$STATE_REASON" \
-  '{title: $title, body: $body, labels: $labels, state: $state}
-   + (if $reason == "" then {} else {state_reason: $reason} end)' > "$WORK/patch.json"
+# State is only pushed when the public issue's state actually changed. Syncing
+# it on every event means the internal copy gets reopened whenever a reporter
+# comments "thanks, fixed!" on a public issue the team already closed.
+# SYNC_STATE is set by the workflow from the triggering action; default to
+# syncing so a direct/manual invocation still converges.
+if [ "${SYNC_STATE:-true}" = "true" ]; then
+  jq -n --arg title "$TITLE" --rawfile body "$WORK/body.md" --argjson labels "$LABELS" \
+    --arg state "$STATE" --arg reason "$STATE_REASON" \
+    '{title: $title, body: $body, labels: $labels, state: $state}
+     + (if $reason == "" then {} else {state_reason: $reason} end)' > "$WORK/patch.json"
+else
+  jq -n --arg title "$TITLE" --rawfile body "$WORK/body.md" --argjson labels "$LABELS" \
+    '{title: $title, body: $body, labels: $labels}' > "$WORK/patch.json"
+fi
 
 mir api --method PATCH "repos/${MIRROR_REPO}/issues/${MIRROR_NUMBER}" \
   --input "$WORK/patch.json" >/dev/null
