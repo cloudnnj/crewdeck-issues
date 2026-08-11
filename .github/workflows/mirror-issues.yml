@@ -1,0 +1,88 @@
+name: Mirror issues to private tracker
+
+# Copies customer-reported issues from this public repo into the private
+# tracker, one way only. Nothing internal is ever written back here beyond a
+# single "we've logged it" comment.
+#
+# Setup and operational notes are kept in the private tracker.
+
+on:
+  issues:
+    types: [opened, edited, reopened, closed, labeled, unlabeled]
+  issue_comment:
+    types: [created]
+  workflow_dispatch:
+    inputs:
+      issue_number:
+        description: Public issue number to mirror or re-sync
+        required: true
+        type: string
+
+# Only what this workflow needs on the public side: read the issue, post the
+# one back-link comment. It has no access at all to the private repo — that
+# comes from a separately scoped GitHub App token.
+permissions:
+  contents: read
+  issues: write
+
+# Serialise per issue so a burst of edits/comments can't race into duplicates.
+concurrency:
+  group: mirror-issue-${{ github.event.issue.number || inputs.issue_number }}
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    # Skip PR comment threads, and skip bots — including our own back-link
+    # comment, which would otherwise be a candidate for forwarding.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.issue.pull_request == null && github.event.sender.type != 'Bot')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Resolve configuration
+        id: cfg
+        env:
+          MIRROR_REPO: ${{ vars.MIRROR_REPO || 'cloudnnj/crewdeck' }}
+        run: |
+          set -euo pipefail
+          if [[ "$MIRROR_REPO" != */* ]]; then
+            echo "::error::MIRROR_REPO must be owner/repo, got '$MIRROR_REPO'"
+            exit 1
+          fi
+          {
+            echo "mirror_repo=${MIRROR_REPO}"
+            echo "mirror_owner=${MIRROR_REPO%%/*}"
+            echo "mirror_name=${MIRROR_REPO#*/}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Mint a scoped token for the private repo
+        id: app-token
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.MIRROR_APP_ID }}
+          private-key: ${{ secrets.MIRROR_APP_PRIVATE_KEY }}
+          owner: ${{ steps.cfg.outputs.mirror_owner }}
+          repositories: ${{ steps.cfg.outputs.mirror_name }}
+
+      - name: Mirror issue
+        env:
+          # Issue title, body and comments are attacker-controlled — anyone on
+          # the internet can open an issue here. They are never interpolated
+          # into a shell command; the script reads them from the API.
+          SOURCE_REPO: ${{ github.repository }}
+          MIRROR_REPO: ${{ steps.cfg.outputs.mirror_repo }}
+          ISSUE_NUMBER: ${{ github.event.issue.number || inputs.issue_number }}
+          PUBLIC_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MIRROR_TOKEN: ${{ steps.app-token.outputs.token }}
+          TRACKER_LABEL: ${{ vars.MIRROR_TRACKER_LABEL || 'customer-report' }}
+          # Only push open/closed state when the public issue's state is what
+          # changed. Otherwise a customer commenting on a public issue would
+          # reopen the internal copy the team had already closed.
+          SYNC_STATE: ${{ github.event_name == 'workflow_dispatch' || contains(fromJSON('["opened","closed","reopened"]'), github.event.action) }}
+        run: bash .github/scripts/mirror-issue.sh
